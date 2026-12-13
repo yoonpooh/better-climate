@@ -434,5 +434,97 @@ class HeatCoolSelectionTest(unittest.TestCase):
         )
 
 
+class DirectionalRoundingTest(unittest.TestCase):
+    """Whole-degree and coarse sources must retain demand across rounding."""
+
+    def test_half_degree_correction_survives_coarser_devices(self):
+        for step in (0.5, 1, 2):
+            for internal in (22, 23.9, 24, 24.1, 26):
+                for heating in (False, True):
+                    for demand in (False, True):
+                        with self.subTest(
+                            step=step, internal=internal, heating=heating, demand=demand
+                        ):
+                            positive = demand == heating
+                            room = 20 if positive else 28
+                            options = {
+                                "room_temperature": room,
+                                "internal_temperature": internal,
+                                "target_temperature": 24,
+                                "force_offset": 0.5,
+                                "minimum": 16,
+                                "maximum": 32,
+                                "step": step,
+                                "hysteresis": 0.5,
+                            }
+                            if heating:
+                                result = calculate_heating_control(
+                                    **options, heating_required=False
+                                )
+                                self.assertEqual(result.heating_required, demand)
+                            else:
+                                result = calculate_control(
+                                    **options, cooling_required=False
+                                )
+                                self.assertEqual(result.cooling_required, demand)
+                            if positive:
+                                self.assertGreater(result.command_temperature, internal)
+                            else:
+                                self.assertLess(result.command_temperature, internal)
+                            self.assertAlmostEqual(result.command_temperature % step, 0)
+
+    def test_corrections_obey_hardware_limits(self):
+        options = {
+            "target_temperature": 24,
+            "force_offset": 1,
+            "minimum": 18,
+            "maximum": 30,
+            "step": 1,
+            "hysteresis": 0.5,
+        }
+        cold = calculate_control(
+            room_temperature=28,
+            internal_temperature=18,
+            cooling_required=False,
+            **options,
+        )
+        hot = calculate_heating_control(
+            room_temperature=20,
+            internal_temperature=30,
+            heating_required=False,
+            **options,
+        )
+        self.assertEqual(cold.command_temperature, 18)
+        self.assertEqual(hot.command_temperature, 30)
+
+    def test_direct_target_when_internal_sensor_already_calls_for_action(self):
+        params = {
+            "target_temperature": 24,
+            "force_offset": 0.5,
+            "minimum": 16,
+            "maximum": 30,
+            "step": 0.5,
+            "hysteresis": 0.5,
+        }
+        self.assertEqual(
+            calculate_control(
+                room_temperature=27,
+                internal_temperature=26,
+                cooling_required=False,
+                **params,
+            ).command_temperature,
+            24,
+        )
+        self.assertEqual(
+            calculate_heating_control(
+                room_temperature=21,
+                internal_temperature=22,
+                heating_required=False,
+                **params,
+            ).command_temperature,
+            24,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

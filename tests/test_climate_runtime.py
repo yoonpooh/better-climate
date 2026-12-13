@@ -169,8 +169,8 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         entity._ensure_target_range()
 
-        self.assertEqual(entity.target_temperature_low, 22)
-        self.assertEqual(entity.target_temperature_high, 25)
+        self.assertEqual(entity.native_target_temperature_low, 22)
+        self.assertEqual(entity.native_target_temperature_high, 25)
 
     async def test_idle_source_mode_survives_entity_restoration(self) -> None:
         entity, _services = make_entity()
@@ -263,10 +263,10 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         ):
             await entity.async_added_to_hass()
 
-        self.assertTrue(entity._fan_owned)
+        self.assertTrue(entity._fan.owned)
         self.assertTrue(entity.extra_state_attributes[ATTR_FAN_OWNED])
 
-        await entity._async_sync_ceiling_fan(HVACMode.OFF)
+        await entity._fan.sync(HVACMode.OFF)
 
         self.assertEqual(
             services.calls,
@@ -297,10 +297,10 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         ):
             await entity.async_added_to_hass()
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
 
         self.assertEqual(services.calls, [])
-        self.assertEqual(entity._fan_manual_off_mode, HVACMode.COOL)
+        self.assertEqual(entity._fan.manual_off_mode, HVACMode.COOL)
 
     async def test_sensor_failure_restores_virtual_target(self) -> None:
         entity, services = make_entity(
@@ -350,7 +350,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_turn_off_failure_retries_until_it_succeeds(self) -> None:
         entity, _services = make_entity(cooling_state=HVACMode.COOL)
         entity._async_turn_source_off = AsyncMock(
-            side_effect=[HomeAssistantError("offline"), None, None, None]
+            side_effect=[HomeAssistantError("offline"), None, None]
         )
         tasks = []
         entity.hass.async_create_task = tasks.append
@@ -366,7 +366,10 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             call_later.call_args.args[2](None)
             await tasks.pop()
 
-        self.assertEqual(entity._async_turn_source_off.await_count, 4)
+        self.assertEqual(
+            [call.args[0] for call in entity._async_turn_source_off.await_args_list],
+            [COOLING, HEATING, COOLING],
+        )
         self.assertIsNone(entity._source_off_retry_timer)
 
     async def test_turn_off_retries_once_when_sources_were_cached_off(self) -> None:
@@ -442,6 +445,14 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                         ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
                     ),
                 )
+            elif service == "set_hvac_mode":
+                entity.hass.states._states[COOLING] = climate_state(
+                    COOLING,
+                    data["hvac_mode"],
+                    supported_features=int(
+                        ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF
+                    ),
+                )
             elif service == "turn_off":
                 entity.hass.states._states[COOLING] = climate_state(
                     COOLING,
@@ -457,7 +468,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             "custom_components.better_climate.climate.async_track_state_change_event",
             return_value=lambda: None,
         ):
-            await entity._async_set_source_mode(COOLING, HVACMode.COOL)
+            await entity._commands.set_mode(COOLING, HVACMode.COOL)
             await entity._async_turn_source_off(COOLING, force=True)
 
         self.assertEqual(
@@ -526,7 +537,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         await entity._async_initialize_control()
 
-        self.assertEqual(entity.target_temperature, 24)
+        self.assertEqual(entity.native_target_temperature, 24)
 
     async def test_startup_initializes_target_from_active_heating_source(self) -> None:
         entity, _services = make_entity(heating_state=HVACMode.HEAT)
@@ -541,7 +552,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         await entity._async_initialize_control()
 
-        self.assertEqual(entity.target_temperature, 23)
+        self.assertEqual(entity.native_target_temperature, 23)
 
     async def test_set_temperature_applies_requested_hvac_mode(self) -> None:
         entity, _services = make_entity()
@@ -552,7 +563,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             **{ATTR_HVAC_MODE: HVACMode.COOL},
         )
 
-        self.assertEqual(entity.target_temperature, 25)
+        self.assertEqual(entity.native_target_temperature, 25)
         entity.async_set_hvac_mode.assert_awaited_once_with(HVACMode.COOL)
 
     async def test_off_is_available_when_heating_is_available(self) -> None:
@@ -811,9 +822,9 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             fan_state="on",
         )
         entity._idle_source_mode = HVACMode.COOL
-        entity._fan_owned = True
+        entity._fan.owned = True
 
-        await entity._async_sync_ceiling_fan()
+        await entity._fan.sync()
 
         self.assertEqual(services.calls, [])
 
@@ -920,7 +931,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_delayed_self_mode_event_keeps_heat_cool_enabled(self) -> None:
         entity, _services = make_entity(cooling_state=HVACMode.OFF)
         entity._heat_cool_enabled = True
-        entity._expect_source_mode(COOLING, HVACMode.COOL)
+        entity._commands.expect_mode(COOLING, HVACMode.COOL)
         event = Event(
             "state_changed",
             {
@@ -964,6 +975,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         entity, _services = make_entity(cooling_state=HVACMode.COOL)
         entity._heat_cool_enabled = True
         entity._idle_source_mode = HVACMode.COOL
+        entity._commands.expect_mode(COOLING, HVACMode.OFF)
         event = Event(
             "state_changed",
             {
@@ -996,9 +1008,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         entity, _services = make_entity()
-        entity._expected_source_temperatures[COOLING] = deque(
-            [(22.5, monotonic())], maxlen=8
-        )
+        entity._targets.pending[COOLING] = deque([(22.5, monotonic())], maxlen=8)
         unchanged = Event(
             "state_changed",
             {
@@ -1017,11 +1027,11 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertFalse(entity._sync_target_from_event(unchanged))
-        self.assertEqual(len(entity._expected_source_temperatures[COOLING]), 1)
+        self.assertEqual(len(entity._targets.pending[COOLING]), 1)
         self.assertFalse(entity._sync_target_from_event(expected))
         self.assertFalse(entity._sync_target_from_event(expected))
-        self.assertEqual(len(entity._expected_source_temperatures[COOLING]), 1)
-        self.assertEqual(entity.target_temperature, 24)
+        self.assertEqual(len(entity._targets.pending[COOLING]), 1)
+        self.assertEqual(entity.native_target_temperature, 24)
 
     async def test_self_initiated_mode_change_keeps_virtual_target(self) -> None:
         entity, _services = make_entity()
@@ -1036,10 +1046,10 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         async with entity._transition_lock:
             self.assertFalse(entity._sync_target_from_event(event))
-        self.assertEqual(entity.target_temperature, 24)
+        self.assertEqual(entity.native_target_temperature, 24)
 
         self.assertTrue(entity._sync_target_from_event(event))
-        self.assertEqual(entity.target_temperature, 25.5)
+        self.assertEqual(entity.native_target_temperature, 25.5)
 
     async def test_recovery_does_not_adopt_stale_source_target(self) -> None:
         entity, _services = make_entity()
@@ -1062,12 +1072,12 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(entity._sync_target_from_event(recovery))
         self.assertFalse(entity._sync_target_from_event(hydration))
-        self.assertEqual(entity.target_temperature, 24)
+        self.assertEqual(entity.native_target_temperature, 24)
 
     async def test_ceiling_fan_follows_hvac_mode_and_ignores_idle(self) -> None:
         entity, services = make_entity(fan_state="off", fan_direction="reverse")
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
 
         self.assertEqual(
             services.calls,
@@ -1085,7 +1095,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         services.calls.clear()
         entity._cooling_required = False
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
 
         self.assertEqual(services.calls, [])
 
@@ -1095,13 +1105,13 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             fan_supports_direction=False,
         )
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
 
         self.assertEqual(
             services.calls,
             [("fan", "turn_on", {"entity_id": FAN}, True)],
         )
-        self.assertTrue(entity._fan_owned)
+        self.assertTrue(entity._fan.owned)
 
     async def test_variable_speed_fan_follows_cooling_temperature_difference(
         self,
@@ -1119,7 +1129,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                     fan_percentage=25,
                 )
 
-                await entity._async_sync_ceiling_fan(HVACMode.COOL)
+                await entity._fan.sync(HVACMode.COOL)
 
                 self.assertEqual(
                     services.calls[-1],
@@ -1130,7 +1140,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                         True,
                     ),
                 )
-                entity._cancel_ceiling_fan_retry()
+                entity._fan.cancel_retry()
 
     async def test_variable_speed_fan_follows_heating_temperature_difference(
         self,
@@ -1149,7 +1159,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                     fan_percentage=25,
                 )
 
-                await entity._async_sync_ceiling_fan(HVACMode.HEAT)
+                await entity._fan.sync(HVACMode.HEAT)
 
                 self.assertEqual(
                     services.calls[-1],
@@ -1160,7 +1170,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                         True,
                     ),
                 )
-                entity._cancel_ceiling_fan_retry()
+                entity._fan.cancel_retry()
 
     async def test_variable_speed_fan_only_sends_changed_speed(self) -> None:
         entity, services = make_entity(
@@ -1170,11 +1180,11 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             fan_percentage=25,
         )
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(services.calls, [])
 
         entity.hass.states._states[SENSOR] = State(SENSOR, "24.7")
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(
             services.calls,
             [
@@ -1199,7 +1209,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 ),
             },
         )
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(len(services.calls), 1)
 
     async def test_variable_speed_fan_ignores_temperature_boundary_chatter(
@@ -1212,13 +1222,13 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             fan_percentage=25,
         )
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         entity.hass.states._states[SENSOR] = State(SENSOR, "24.6")
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(services.calls, [])
 
         entity.hass.states._states[SENSOR] = State(SENSOR, "24.7")
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(services.calls[-1][2][ATTR_PERCENTAGE], 50)
         entity.hass.states._states[FAN] = State(
             FAN,
@@ -1234,22 +1244,22 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         )
 
         entity.hass.states._states[SENSOR] = State(SENSOR, "24.6")
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(len(services.calls), 1)
 
         entity.hass.states._states[SENSOR] = State(SENSOR, "24.4")
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
         self.assertEqual(services.calls[-1][2][ATTR_PERCENTAGE], 25)
 
     async def test_ceiling_fan_reverses_for_heat_and_turns_off_with_hvac(
         self,
     ) -> None:
         entity, services = make_entity(fan_state="on", fan_direction="forward")
-        entity._fan_owned = True
+        entity._fan.owned = True
 
-        await entity._async_sync_ceiling_fan(HVACMode.HEAT)
+        await entity._fan.sync(HVACMode.HEAT)
         entity.hass.states._states[FAN] = State(FAN, "on", {"direction": "reverse"})
-        await entity._async_sync_ceiling_fan(HVACMode.OFF)
+        await entity._fan.sync(HVACMode.OFF)
 
         self.assertEqual(
             services.calls,
@@ -1267,17 +1277,17 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_manually_started_fan_stays_on_when_hvac_is_off(self) -> None:
         entity, services = make_entity(fan_state="on")
 
-        await entity._async_sync_ceiling_fan(HVACMode.OFF)
+        await entity._fan.sync(HVACMode.OFF)
 
         self.assertEqual(services.calls, [])
 
     async def test_running_fan_is_adopted_by_new_hvac_session(self) -> None:
         entity, services = make_entity(fan_state="on")
 
-        await entity._async_sync_ceiling_fan(HVACMode.COOL, adopt=True)
-        await entity._async_sync_ceiling_fan(HVACMode.OFF)
+        await entity._fan.sync(HVACMode.COOL, adopt=True)
+        await entity._fan.sync(HVACMode.OFF)
 
-        self.assertTrue(entity._ceiling_fan_retry_timer is None)
+        self.assertTrue(entity._fan.retry_timer is None)
         self.assertEqual(
             services.calls,
             [("fan", "turn_off", {"entity_id": FAN}, True)],
@@ -1291,9 +1301,9 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         entity._async_reconcile = AsyncMock()
 
         await entity._async_initialize_control()
-        await entity._async_sync_ceiling_fan(HVACMode.OFF)
+        await entity._fan.sync(HVACMode.OFF)
 
-        self.assertFalse(entity._fan_owned)
+        self.assertFalse(entity._fan.owned)
         self.assertEqual(services.calls, [])
 
     async def test_manually_stopped_fan_stays_off_until_next_hvac_session(
@@ -1303,7 +1313,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             cooling_state=HVACMode.COOL,
             fan_state="on",
         )
-        entity._fan_owned = True
+        entity._fan.owned = True
         old_state = entity.hass.states.get(FAN)
         new_state = State(FAN, "off")
         entity.hass.states._states[FAN] = new_state
@@ -1318,14 +1328,14 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 },
             )
         )
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.COOL)
 
         self.assertEqual(services.calls, [])
-        self.assertFalse(entity._fan_owned)
-        self.assertEqual(entity._fan_manual_off_mode, HVACMode.COOL)
+        self.assertFalse(entity._fan.owned)
+        self.assertEqual(entity._fan.manual_off_mode, HVACMode.COOL)
 
-        await entity._async_sync_ceiling_fan(HVACMode.OFF)
-        await entity._async_sync_ceiling_fan(HVACMode.COOL)
+        await entity._fan.sync(HVACMode.OFF)
+        await entity._fan.sync(HVACMode.COOL)
 
         self.assertEqual(
             services.calls,
@@ -1339,7 +1349,7 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             fan_state="on",
         )
 
-        await entity._async_sync_ceiling_fan()
+        await entity._fan.sync()
 
         self.assertEqual(services.calls, [])
 
@@ -1353,10 +1363,10 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
         entity.hass.async_create_task = tasks.append
 
         with patch(
-            "custom_components.better_climate.climate.async_call_later",
+            "custom_components.better_climate.fan.async_call_later",
             return_value=lambda: None,
         ) as call_later:
-            await entity._async_sync_ceiling_fan(HVACMode.COOL)
+            await entity._fan.sync(HVACMode.COOL)
 
             self.assertEqual(call_later.call_count, 1)
             retry_callback = call_later.call_args.args[2]
@@ -1376,8 +1386,8 @@ class BetterClimateRuntimeTest(unittest.IsolatedAsyncioTestCase):
             fan_state="off",
             fan_direction="forward",
         )
-        entity._ceiling_fan_target = (HVACMode.COOL, None)
-        entity._ceiling_fan_retry_used = True
+        entity._fan.target = (HVACMode.COOL, None)
+        entity._fan.retry_used = True
         tasks = []
         entity.hass.async_create_task = tasks.append
         old_state = State(FAN, "unavailable")
@@ -1501,7 +1511,7 @@ class CoarseHeatingRuntimeTest(unittest.IsolatedAsyncioTestCase):
             if len(_temperature_calls(services)) == 1:
                 break
 
-        self.assertEqual(entity.target_temperature, 25)
+        self.assertEqual(entity.native_target_temperature, 25)
         self.assertEqual(len(_temperature_calls(services)), 1)
         self.assertEqual(entity.hvac_mode, HVACMode.HEAT)
 
@@ -1520,7 +1530,7 @@ class CoarseHeatingRuntimeTest(unittest.IsolatedAsyncioTestCase):
         await entity._async_reconcile(force=True)
         await entity._async_reconcile(force=True)
 
-        self.assertEqual(entity.target_temperature, 25)
+        self.assertEqual(entity.native_target_temperature, 25)
         self.assertEqual(len(_temperature_calls(services)), 1)
         heating = entity.hass.states.get(HEATING)
         assert heating is not None
@@ -1536,7 +1546,7 @@ class CoarseHeatingRuntimeTest(unittest.IsolatedAsyncioTestCase):
         calls_before_manual_change = len(_temperature_calls(services))
         self.assertTrue(self._apply_temperature(entity, 23.0, 21.0))
 
-        self.assertEqual(entity.target_temperature, 21.0)
+        self.assertEqual(entity.native_target_temperature, 21.0)
         self.assertEqual(len(_temperature_calls(services)), calls_before_manual_change)
 
     async def test_precise_cooling_source_still_adopts_a_manual_half_step(self) -> None:
@@ -1552,12 +1562,10 @@ class CoarseHeatingRuntimeTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertTrue(entity._sync_target_from_event(observed))
-        self.assertEqual(entity.target_temperature, 24.5)
-        self.assertIn(COOLING, entity._source_honors_step)
+        self.assertEqual(entity.native_target_temperature, 24.5)
+        self.assertIn(COOLING, entity._targets.precise)
 
-        entity._expected_source_temperatures[COOLING] = deque(
-            [(23.5, monotonic())], maxlen=8
-        )
+        entity._targets.pending[COOLING] = deque([(23.5, monotonic())], maxlen=8)
         manual = Event(
             "state_changed",
             {
@@ -1568,8 +1576,8 @@ class CoarseHeatingRuntimeTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertTrue(entity._sync_target_from_event(manual))
-        self.assertEqual(entity.target_temperature, 23.0)
-        self.assertNotIn(COOLING, entity._source_coarse)
+        self.assertEqual(entity.native_target_temperature, 23.0)
+        self.assertNotIn(COOLING, entity._targets.coarse)
 
 
 class HeatingOffEchoTest(unittest.IsolatedAsyncioTestCase):
@@ -1671,7 +1679,7 @@ class HeatingOffEchoTest(unittest.IsolatedAsyncioTestCase):
         await entity._async_reconcile(force=True)
 
         self.assertEqual(entity.hvac_mode, HVACMode.OFF)
-        self.assertEqual(entity.target_temperature, 16)
+        self.assertEqual(entity.native_target_temperature, 16)
         self.assertEqual(_temperature_calls(services), [])
         self.assertTrue(
             any(
@@ -1688,16 +1696,14 @@ class HeatingOffEchoTest(unittest.IsolatedAsyncioTestCase):
         services.calls.clear()
         entity._off_guard_until = monotonic() - 1
         entity._temperature_commands_in_flight = 1
-        entity._expected_source_temperatures[HEATING] = deque(
-            [(15.5, monotonic())], maxlen=8
-        )
+        entity._targets.pending[HEATING] = deque([(15.5, monotonic())], maxlen=8)
 
         await self._bounce_heating(entity, tasks, temperature=15.0)
         entity._temperature_commands_in_flight = 0
         await entity._async_reconcile(force=True)
 
         self.assertEqual(entity.hvac_mode, HVACMode.OFF)
-        self.assertEqual(entity.target_temperature, 16)
+        self.assertEqual(entity.native_target_temperature, 16)
         self.assertEqual(_temperature_calls(services), [])
         heating = entity.hass.states.get(HEATING)
         assert heating is not None
@@ -1711,12 +1717,12 @@ class HeatingOffEchoTest(unittest.IsolatedAsyncioTestCase):
         services.calls.clear()
         entity._off_guard_until = monotonic() - 1
         context = Context()
-        entity._recent_command_context_ids.append(context.id)
+        entity._commands.contexts.append(context.id)
 
         await self._bounce_heating(entity, tasks, context=context)
 
         self.assertEqual(entity.hvac_mode, HVACMode.OFF)
-        self.assertEqual(entity.target_temperature, 16)
+        self.assertEqual(entity.native_target_temperature, 16)
         self.assertEqual(_temperature_calls(services), [])
 
     async def test_later_manual_heat_request_is_adopted(self) -> None:
@@ -1728,5 +1734,5 @@ class HeatingOffEchoTest(unittest.IsolatedAsyncioTestCase):
         await self._bounce_heating(entity, tasks, temperature=22.0)
 
         self.assertEqual(entity.hvac_mode, HVACMode.HEAT)
-        self.assertEqual(entity.target_temperature, 22.0)
+        self.assertEqual(entity.native_target_temperature, 22.0)
         self.assertFalse(entity._source_off_requested)

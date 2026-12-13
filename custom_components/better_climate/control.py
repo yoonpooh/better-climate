@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from math import floor, isfinite
+from math import ceil, floor, isfinite
 
 _QUANTIZE_TOLERANCE = 1e-3
 
@@ -158,6 +158,28 @@ def round_and_clamp(
     return round(max(minimum, min(maximum, value)), 3)
 
 
+def _directional_target(
+    command: float,
+    internal: float,
+    *,
+    higher: bool,
+    minimum: float,
+    maximum: float,
+    step: float,
+) -> float:
+    """Keep the command on the intended side of the device reading if possible."""
+    rounded = round_and_clamp(command, minimum=minimum, maximum=maximum, step=step)
+    if not isfinite(internal):
+        raise ValueError("internal temperature must be finite")
+    if higher and rounded <= internal:
+        command = (floor(internal / step + 1e-9) + 1) * step
+    elif not higher and rounded >= internal:
+        command = (ceil(internal / step - 1e-9) - 1) * step
+    else:
+        return rounded
+    return round_and_clamp(command, minimum=minimum, maximum=maximum, step=step)
+
+
 def calculate_control(
     *,
     room_temperature: float,
@@ -184,8 +206,10 @@ def calculate_control(
 
     return ControlResult(
         cooling_required,
-        round_and_clamp(
+        _directional_target(
             command,
+            internal_temperature,
+            higher=not cooling_required,
             minimum=minimum,
             maximum=maximum,
             step=step,
@@ -218,9 +242,14 @@ def calculate_heating_control(
             command = internal_temperature + force_offset
 
     return HeatingControlResult(
-        heating_required=heating_required,
-        command_temperature=round_and_clamp(
-            command, minimum=minimum, maximum=maximum, step=step
+        heating_required,
+        _directional_target(
+            command,
+            internal_temperature,
+            higher=heating_required,
+            minimum=minimum,
+            maximum=maximum,
+            step=step,
         ),
     )
 
@@ -233,14 +262,16 @@ def select_heat_cool_mode(
     hysteresis: float,
     active_mode: str | None,
     last_active_mode: str,
+    heating_hysteresis: float | None = None,
 ) -> str:
     """Select a source while retaining the active source inside the range."""
+    heat_band = hysteresis if heating_hysteresis is None else heating_hysteresis
     if active_mode == "cool":
-        return "heat" if room_temperature <= target_low - hysteresis else "cool"
+        return "heat" if room_temperature <= target_low - heat_band else "cool"
     if active_mode == "heat":
         return "cool" if room_temperature >= target_high + hysteresis else "heat"
     if room_temperature >= target_high + hysteresis:
         return "cool"
-    if room_temperature <= target_low - hysteresis:
+    if room_temperature <= target_low - heat_band:
         return "heat"
     return last_active_mode
