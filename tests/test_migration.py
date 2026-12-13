@@ -30,3 +30,24 @@ class MigrationTest(unittest.IsolatedAsyncioTestCase):
             updates,
             [{"data": {CONF_FAN: "fan.living_room"}, "version": 2}],
         )
+
+    async def test_explicit_fan_wins_if_both_legacy_keys_exist(self):
+        changes = []
+        hass = SimpleNamespace(
+            config_entries=SimpleNamespace(
+                async_update_entry=lambda entry, **kwargs: changes.append(kwargs)
+            )
+        )
+        entry = SimpleNamespace(
+            version=1,
+            data={CONF_FAN: "fan.primary", CONF_LEGACY_CEILING_FAN: "fan.old"},
+        )
+        self.assertTrue(await async_migrate_entry(hass, entry))
+        self.assertEqual(changes, [{"data": {CONF_FAN: "fan.primary"}, "version": 2}])
+
+    async def test_current_entries_are_untouched_and_future_versions_declined(self):
+        for version in (2, 3):
+            entry = SimpleNamespace(version=version, data={})
+            self.assertEqual(
+                await async_migrate_entry(SimpleNamespace(), entry), version == 2
+            )

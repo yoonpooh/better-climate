@@ -3,48 +3,143 @@
     "step": {
       "user": {
         "title": "Better Climate 설정",
-        "description": "실내 온도 센서를 기준으로 냉방, 선택형 난방 및 연결된 팬을 제어합니다.",
+        "description": "같은 공간에 있는 기기를 선택하세요. 난방기를 추가하면 냉난방 자동 모드도 사용할 수 있습니다.",
         "data": {
           "name": "이름",
-          "cooling_entity": "냉방 기기",
-          "heating_entity": "난방 기기 (선택)",
-          "fan": "연결 팬 (선택)",
+          "cooling_entity": "에어컨",
+          "heating_entity": "난방기 또는 보일러 (선택)",
           "temperature_sensor": "실내 온도 센서",
-          "hysteresis": "온도 허용 범위",
-          "force_offset": "기기 목표 온도 보정 폭",
-          "min_command_interval": "최소 명령 간격",
-          "power_off_when_cooling_idle": "대기 상태에서 냉방기 전원 끄기"
+          "backup_temperature_sensor": "예비 온도 센서 (선택)",
+          "fan": "연동할 팬 (선택)",
+          "season": "사용할 운전 모드",
+          "power_off_when_cooling_idle": "냉방 대기 중 에어컨 전원 끄기"
+        },
+        "data_description": {
+          "backup_temperature_sensor": "주 센서 값을 쓸 수 없을 때 사용합니다. 주 센서가 정상으로 돌아오면 다시 전환합니다.",
+          "season": "두 기기를 연결했다면 사용하지 않는 기기의 전원을 물리적으로 차단한 경우에만 전용 모드를 선택하세요. 통신이 끊긴 기기는 꺼짐을 확인할 수 없습니다.",
+          "power_off_when_cooling_idle": "냉방이 필요 없는 상태가 5분간 이어지면 끕니다. 전원을 끈 뒤 최소 10분이 지나야 다시 켭니다."
+        },
+        "sections": {
+          "control": {
+            "name": "기본 제어 설정",
+            "description": "냉방과 난방에 공통으로 적용합니다. 난방은 아래에서 따로 조정할 수 있습니다.",
+            "data": {
+              "hysteresis": "운전 시작 온도 차이",
+              "force_offset": "기기 설정 온도 보정 폭",
+              "min_command_interval": "온도 조절 최소 간격"
+            },
+            "data_description": {
+              "hysteresis": "실내 온도가 목표보다 이만큼 높으면 냉방을, 낮으면 난방을 시작합니다. 목표에 도달하면 대기합니다.",
+              "force_offset": "온도 보정이 필요할 때 기기 자체 측정값을 기준으로 설정 온도를 조정하는 폭입니다.",
+              "min_command_interval": "자동으로 설정 온도를 바꾸는 간격입니다. 전원 명령에는 적용하지 않습니다."
+            }
+          },
+          "heating": {
+            "name": "난방 개별 설정",
+            "description": "비워 둔 항목은 기본 제어 설정을 따릅니다.",
+            "data": {
+              "heating_hysteresis": "난방 시작 온도 차이",
+              "heating_force_offset": "난방기 설정 온도 보정 폭",
+              "heating_min_command_interval": "난방 온도 조절 최소 간격"
+            }
+          },
+          "sensors": {
+            "name": "센서 값 검사",
+            "description": "각 항목에 0을 입력하면 해당 검사를 사용하지 않습니다.",
+            "data": {
+              "sensor_timeout_minutes": "센서 응답 대기 시간",
+              "sensor_jump_limit": "측정값의 급변 기준"
+            },
+            "data_description": {
+              "sensor_timeout_minutes": "평소 보고 주기보다 길게 설정하세요. 같은 온도를 다시 보고해도 정상 응답으로 봅니다.",
+              "sensor_jump_limit": "측정값이 이 기준보다 크게 변하면 비슷한 값이 한 번 더 들어올 때까지 보류합니다."
+            }
+          }
         }
       },
       "reconfigure": {
-        "title": "Better Climate 기존 설정 수정",
-        "description": "연결된 기기, 실내 온도 센서 및 온도 제어 설정을 수정합니다.",
+        "title": "Better Climate 설정 변경",
+        "description": "기기를 교체하거나 제어 설정을 조절할 수 있습니다. 가상 온도조절기의 엔티티 ID는 유지됩니다.",
         "data": {
           "name": "이름",
-          "cooling_entity": "냉방 기기",
-          "heating_entity": "난방 기기 (선택)",
-          "fan": "연결 팬 (선택)",
+          "cooling_entity": "에어컨",
+          "heating_entity": "난방기 또는 보일러 (선택)",
           "temperature_sensor": "실내 온도 센서",
-          "hysteresis": "온도 허용 범위",
-          "force_offset": "기기 목표 온도 보정 폭",
-          "min_command_interval": "최소 명령 간격",
-          "power_off_when_cooling_idle": "대기 상태에서 냉방기 전원 끄기"
+          "backup_temperature_sensor": "예비 온도 센서 (선택)",
+          "fan": "연동할 팬 (선택)",
+          "season": "사용할 운전 모드",
+          "power_off_when_cooling_idle": "냉방 대기 중 에어컨 전원 끄기"
+        },
+        "data_description": {
+          "backup_temperature_sensor": "주 센서 값을 쓸 수 없을 때 사용합니다. 주 센서가 정상으로 돌아오면 다시 전환합니다.",
+          "season": "두 기기를 연결했다면 사용하지 않는 기기의 전원을 물리적으로 차단한 경우에만 전용 모드를 선택하세요. 통신이 끊긴 기기는 꺼짐을 확인할 수 없습니다.",
+          "power_off_when_cooling_idle": "냉방이 필요 없는 상태가 5분간 이어지면 끕니다. 전원을 끈 뒤 최소 10분이 지나야 다시 켭니다."
+        },
+        "sections": {
+          "control": {
+            "name": "기본 제어 설정",
+            "description": "냉방과 난방에 공통으로 적용합니다. 난방은 아래에서 따로 조정할 수 있습니다.",
+            "data": {
+              "hysteresis": "운전 시작 온도 차이",
+              "force_offset": "기기 설정 온도 보정 폭",
+              "min_command_interval": "온도 조절 최소 간격"
+            },
+            "data_description": {
+              "hysteresis": "실내 온도가 목표보다 이만큼 높으면 냉방을, 낮으면 난방을 시작합니다. 목표에 도달하면 대기합니다.",
+              "force_offset": "온도 보정이 필요할 때 기기 자체 측정값을 기준으로 설정 온도를 조정하는 폭입니다.",
+              "min_command_interval": "자동으로 설정 온도를 바꾸는 간격입니다. 전원 명령에는 적용하지 않습니다."
+            }
+          },
+          "heating": {
+            "name": "난방 개별 설정",
+            "description": "비워 둔 항목은 기본 제어 설정을 따릅니다.",
+            "data": {
+              "heating_hysteresis": "난방 시작 온도 차이",
+              "heating_force_offset": "난방기 설정 온도 보정 폭",
+              "heating_min_command_interval": "난방 온도 조절 최소 간격"
+            }
+          },
+          "sensors": {
+            "name": "센서 값 검사",
+            "description": "각 항목에 0을 입력하면 해당 검사를 사용하지 않습니다.",
+            "data": {
+              "sensor_timeout_minutes": "센서 응답 대기 시간",
+              "sensor_jump_limit": "측정값의 급변 기준"
+            },
+            "data_description": {
+              "sensor_timeout_minutes": "평소 보고 주기보다 길게 설정하세요. 같은 온도를 다시 보고해도 정상 응답으로 봅니다.",
+              "sensor_jump_limit": "측정값이 이 기준보다 크게 변하면 비슷한 값이 한 번 더 들어올 때까지 보류합니다."
+            }
+          }
         }
       }
     },
     "error": {
-      "entity_not_found": "선택한 엔티티를 찾을 수 없습니다.",
-      "cool_not_supported": "선택한 에어컨은 냉방 모드를 지원하지 않습니다.",
-      "heat_not_supported": "선택한 보일러는 난방 모드를 지원하지 않습니다.",
-      "off_not_supported": "선택한 온도조절 기기는 끄기 모드를 지원하지 않습니다.",
-      "target_temperature_not_supported": "선택한 온도조절 기기는 목표 온도 설정을 지원하지 않습니다.",
-      "sources_must_differ": "냉방과 난방에는 서로 다른 엔티티를 선택해야 합니다.",
-      "temperature_ranges_do_not_overlap": "냉방과 난방 장치의 목표 온도 범위가 겹치지 않습니다.",
-      "temperature_not_available": "선택한 엔티티에서 숫자 온도를 읽을 수 없습니다."
+      "name_required": "이름을 입력하세요.",
+      "entity_not_found": "현재 등록된 기기를 선택하세요.",
+      "cool_not_supported": "냉방을 지원하는 기기를 선택하세요.",
+      "heat_not_supported": "난방을 지원하는 기기를 선택하세요.",
+      "off_not_supported": "전원 끄기를 지원하는 기기를 선택하세요.",
+      "target_temperature_not_supported": "설정 온도를 조절할 수 있는 기기를 선택하세요.",
+      "sources_must_differ": "냉방기와 난방기는 서로 다른 기기로 선택하세요.",
+      "temperature_ranges_do_not_overlap": "조절 가능한 공통 온도 범위에 서로 다른 목표 온도를 두 개 이상 설정할 수 있어야 합니다.",
+      "temperature_not_available": "유효한 온도를 보고하는 기기를 선택하세요.",
+      "sensors_must_differ": "주 센서와 다른 센서를 선택하세요.",
+      "virtual_source": "원본 기기를 선택하세요. Better Climate가 만든 온도조절기는 연결할 수 없습니다.",
+      "heating_required": "난방 전용으로 사용하려면 난방기를 선택하세요."
     },
     "abort": {
-      "already_configured": "이미 설정된 에어컨입니다.",
-      "reconfigure_successful": "설정을 변경했습니다."
+      "already_configured": "다른 설정에서 이미 사용 중인 에어컨입니다.",
+      "reconfigure_successful": "설정을 저장했습니다."
+    }
+  },
+  "selector": {
+    "season": {
+      "options": {
+        "both": "연결된 기기 모두 사용",
+        "cool_only": "냉방 전용",
+        "heat_only": "난방 전용"
+      }
     }
   }
 }

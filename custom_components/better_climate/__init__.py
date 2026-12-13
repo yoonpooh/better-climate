@@ -22,9 +22,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Migrate the ceiling fan option to the generic fan option."""
+    if entry.version > 2:
+        return False
     if entry.version == 1:
         data = dict(entry.data)
-        if CONF_LEGACY_CEILING_FAN in data and CONF_FAN not in data:
-            data[CONF_FAN] = data.pop(CONF_LEGACY_CEILING_FAN)
+        if CONF_LEGACY_CEILING_FAN in data:
+            data.setdefault(CONF_FAN, data.pop(CONF_LEGACY_CEILING_FAN))
         hass.config_entries.async_update_entry(entry, data=data, version=2)
     return True

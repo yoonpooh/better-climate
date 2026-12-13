@@ -3,48 +3,143 @@
     "step": {
       "user": {
         "title": "Set up Better Climate",
-        "description": "Control cooling, optional heating, and a connected fan using a room temperature sensor.",
+        "description": "Choose the devices in this room. Adding a heater enables a heating and cooling range.",
         "data": {
-          "name": "Name",
-          "cooling_entity": "Cooling device",
-          "heating_entity": "Heating device (optional)",
-          "fan": "Connected fan (optional)",
+          "name": "Room name",
+          "cooling_entity": "Air conditioner",
+          "heating_entity": "Heater or boiler (optional)",
           "temperature_sensor": "Room temperature sensor",
-          "hysteresis": "Temperature tolerance",
-          "force_offset": "Device target offset",
-          "min_command_interval": "Minimum command interval",
-          "power_off_when_cooling_idle": "Turn off the cooling device while idle"
+          "backup_temperature_sensor": "Backup temperature sensor (optional)",
+          "fan": "Fan (optional)",
+          "season": "Available modes",
+          "power_off_when_cooling_idle": "Turn the AC off while idle"
+        },
+        "data_description": {
+          "backup_temperature_sensor": "Used while the main reading is missing or rejected. Control returns to the main sensor on recovery.",
+          "season": "With two devices, select a single season only when the unused device is physically disconnected. An offline device cannot confirm that it is off.",
+          "power_off_when_cooling_idle": "Power off after 5 idle minutes. Wait at least 10 minutes before restarting cooling."
+        },
+        "sections": {
+          "control": {
+            "name": "Control settings",
+            "description": "These values apply to both modes unless you set heating overrides.",
+            "data": {
+              "hysteresis": "Temperature tolerance",
+              "force_offset": "Device setpoint offset",
+              "min_command_interval": "Minimum time between adjustments"
+            },
+            "data_description": {
+              "hysteresis": "Start cooling this far above the target or heating this far below it. Demand ends at the target.",
+              "force_offset": "How far to move a device's setpoint past its internal reading when a correction is needed.",
+              "min_command_interval": "Limits repeated automatic temperature commands. Power commands are separate."
+            }
+          },
+          "heating": {
+            "name": "Heating overrides",
+            "description": "Leave a field empty to use the corresponding control setting.",
+            "data": {
+              "heating_hysteresis": "Heating tolerance",
+              "heating_force_offset": "Heating setpoint offset",
+              "heating_min_command_interval": "Minimum time between heating adjustments"
+            }
+          },
+          "sensors": {
+            "name": "Sensor checks",
+            "description": "Set either value to 0 to disable that check.",
+            "data": {
+              "sensor_timeout_minutes": "Maximum time without a report",
+              "sensor_jump_limit": "Maximum change per reading"
+            },
+            "data_description": {
+              "sensor_timeout_minutes": "Choose a time longer than the normal reporting interval. Repeated readings of the same value count.",
+              "sensor_jump_limit": "When a change exceeds this value, wait for a second similar report before accepting it."
+            }
+          }
         }
       },
       "reconfigure": {
         "title": "Edit Better Climate",
-        "description": "Edit the connected devices, room temperature sensor, and temperature-control settings.",
+        "description": "Switch devices or adjust this room. The virtual thermostat keeps its entity ID.",
         "data": {
-          "name": "Name",
-          "cooling_entity": "Cooling device",
-          "heating_entity": "Heating device (optional)",
-          "fan": "Connected fan (optional)",
+          "name": "Room name",
+          "cooling_entity": "Air conditioner",
+          "heating_entity": "Heater or boiler (optional)",
           "temperature_sensor": "Room temperature sensor",
-          "hysteresis": "Temperature tolerance",
-          "force_offset": "Device target offset",
-          "min_command_interval": "Minimum command interval",
-          "power_off_when_cooling_idle": "Turn off the cooling device while idle"
+          "backup_temperature_sensor": "Backup temperature sensor (optional)",
+          "fan": "Fan (optional)",
+          "season": "Available modes",
+          "power_off_when_cooling_idle": "Turn the AC off while idle"
+        },
+        "data_description": {
+          "backup_temperature_sensor": "Used while the main reading is missing or rejected. Control returns to the main sensor on recovery.",
+          "season": "With two devices, select a single season only when the unused device is physically disconnected. An offline device cannot confirm that it is off.",
+          "power_off_when_cooling_idle": "Power off after 5 idle minutes. Wait at least 10 minutes before restarting cooling."
+        },
+        "sections": {
+          "control": {
+            "name": "Control settings",
+            "description": "These values apply to both modes unless you set heating overrides.",
+            "data": {
+              "hysteresis": "Temperature tolerance",
+              "force_offset": "Device setpoint offset",
+              "min_command_interval": "Minimum time between adjustments"
+            },
+            "data_description": {
+              "hysteresis": "Start cooling this far above the target or heating this far below it. Demand ends at the target.",
+              "force_offset": "How far to move a device's setpoint past its internal reading when a correction is needed.",
+              "min_command_interval": "Limits repeated automatic temperature commands. Power commands are separate."
+            }
+          },
+          "heating": {
+            "name": "Heating overrides",
+            "description": "Leave a field empty to use the corresponding control setting.",
+            "data": {
+              "heating_hysteresis": "Heating tolerance",
+              "heating_force_offset": "Heating setpoint offset",
+              "heating_min_command_interval": "Minimum time between heating adjustments"
+            }
+          },
+          "sensors": {
+            "name": "Sensor checks",
+            "description": "Set either value to 0 to disable that check.",
+            "data": {
+              "sensor_timeout_minutes": "Maximum time without a report",
+              "sensor_jump_limit": "Maximum change per reading"
+            },
+            "data_description": {
+              "sensor_timeout_minutes": "Choose a time longer than the normal reporting interval. Repeated readings of the same value count.",
+              "sensor_jump_limit": "When a change exceeds this value, wait for a second similar report before accepting it."
+            }
+          }
         }
       }
     },
     "error": {
-      "entity_not_found": "The selected entity was not found.",
-      "cool_not_supported": "The selected air conditioner does not support cool mode.",
-      "heat_not_supported": "The selected boiler does not support heat mode.",
-      "off_not_supported": "The selected climate device does not support off mode.",
-      "target_temperature_not_supported": "The selected climate device does not support target-temperature control.",
-      "sources_must_differ": "Cooling and heating must use different entities.",
-      "temperature_ranges_do_not_overlap": "The cooling and heating target-temperature ranges do not overlap.",
-      "temperature_not_available": "The selected entity does not provide a numeric temperature."
+      "name_required": "Enter a name.",
+      "entity_not_found": "Choose an existing device.",
+      "cool_not_supported": "Select a device that supports cooling.",
+      "heat_not_supported": "Select a device that supports heating.",
+      "off_not_supported": "The device must support off mode.",
+      "target_temperature_not_supported": "The device must support a target temperature.",
+      "sources_must_differ": "Select different devices for cooling and heating.",
+      "temperature_ranges_do_not_overlap": "The usable temperature range must fit at least two distinct targets.",
+      "temperature_not_available": "Choose a device reporting a valid temperature.",
+      "sensors_must_differ": "Choose a different sensor as the backup.",
+      "virtual_source": "Select the original device. Another Better Climate thermostat cannot be used here.",
+      "heating_required": "Heating only requires a heater or boiler."
     },
     "abort": {
-      "already_configured": "This air conditioner is already configured.",
-      "reconfigure_successful": "Configuration updated."
+      "already_configured": "Another room already uses this air conditioner.",
+      "reconfigure_successful": "Room settings updated."
+    }
+  },
+  "selector": {
+    "season": {
+      "options": {
+        "both": "All configured modes",
+        "cool_only": "Cooling only",
+        "heat_only": "Heating only"
+      }
     }
   }
 }
