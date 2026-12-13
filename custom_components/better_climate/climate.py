@@ -198,6 +198,7 @@ class BetterClimate(ClimateEntity, RestoreEntity):
         self._reconcile_force = False
         self._pending_off: set[str] = set()
         self._blocked: str | None = None
+        self._rejected_source: str | None = None
         self._last_target_source: str | None = None
         self._source_off_requested = False
         self._source_off_retry_timer: Callable[[], None] | None = None
@@ -376,6 +377,7 @@ class BetterClimate(ClimateEntity, RestoreEntity):
         self._sensors.observe(event.data["entity_id"])
         self._update_sensor_timer()
         if self._sensor_signature != previous:
+            self._clear_recovered_start()
             self.async_write_ha_state()
             self._schedule_reconcile()
 
@@ -840,6 +842,7 @@ class BetterClimate(ClimateEntity, RestoreEntity):
                 reason := self._missing_reading(source)
             ):
                 self._blocked = reason
+                self._rejected_source = self._source_id(hvac_mode)
                 self.async_write_ha_state()
                 raise HomeAssistantError(
                     "A room and device temperature are required to start"
@@ -848,6 +851,7 @@ class BetterClimate(ClimateEntity, RestoreEntity):
             self._idle_source_mode = None
         self._commands.interrupt()
         self._cancel_source_off_retry()
+        self._rejected_source = None
         self._blocked = None
         self._heat_cool_enabled = hvac_mode == HVACMode.HEAT_COOL
         self._last_requested_mode = hvac_mode
@@ -885,12 +889,28 @@ class BetterClimate(ClimateEntity, RestoreEntity):
             return "source_temperature_missing"
         return None
 
+    def _clear_recovered_start(self) -> None:
+        """Clear a rejected manual command's warning without queuing that command."""
+        if not self._rejected_source:
+            return
+        source = self.hass.states.get(self._rejected_source)
+        if not self._is_available(source):
+            return
+        if self._blocked in ("room_sensor_missing", "source_temperature_missing"):
+            if self._missing_reading(source):
+                return
+            self._blocked = None
+        elif self._blocked in ("source_unavailable", "opposite_unconfirmed"):
+            self._blocked = None
+        self._rejected_source = None
+
     def _check_interlock(self, mode: HVACMode) -> None:
         """Never assume an unconfirmed opposite is off in dual-source mode."""
         selected = self._source_id(mode)
         opposite = self._opposite_id(mode)
         if not self._is_available(self.hass.states.get(selected)):
             self._blocked = "source_unavailable"
+            self._rejected_source = selected
             self.async_write_ha_state()
             raise HomeAssistantError(f"{selected} is unavailable")
         if (
@@ -899,6 +919,7 @@ class BetterClimate(ClimateEntity, RestoreEntity):
             and not self._is_available(self.hass.states.get(opposite))
         ):
             self._blocked = "opposite_unconfirmed"
+            self._rejected_source = opposite
             self.async_write_ha_state()
             raise HomeAssistantError(f"Cannot confirm that {opposite} is off")
 
@@ -992,6 +1013,7 @@ class BetterClimate(ClimateEntity, RestoreEntity):
         self._commands.interrupt()
         self._cancel_source_off_retry()
         self._source_off_requested = True
+        self._rejected_source = None
         self._heat_cool_enabled = False
         self._idle_source_mode = None
         self._blocked = None
@@ -1101,9 +1123,11 @@ class BetterClimate(ClimateEntity, RestoreEntity):
         if entity_id in self._sensors.ids:
             self._sensors.observe(entity_id)
             self._update_sensor_timer()
+            self._clear_recovered_start()
             self.async_write_ha_state()
             self._schedule_reconcile()
             return
+        self._clear_recovered_start()
         mode_changed = self._sync_mode_from_event(event)
         new_state = event.data["new_state"]
         if (
@@ -1422,14 +1446,8 @@ class BetterClimate(ClimateEntity, RestoreEntity):
                 if self._heat_cool_enabled and self.native_current_temperature is None:
                     self._blocked = "room_sensor_missing"
                     self.async_write_ha_state()
-                elif (
-                    self._blocked == "room_sensor_missing"
-                    and self.native_current_temperature is not None
-                    or self._blocked in ("opposite_unconfirmed", "source_unavailable")
-                    and all(self._is_available(state) for state in self._range_sources)
-                ):
-                    self._blocked = None
-                    self.async_write_ha_state()
+                else:
+                    self._clear_recovered_start()
                 return
             source_id = self._source_id(mode)
             source = self.hass.states.get(source_id)

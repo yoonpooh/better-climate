@@ -790,3 +790,134 @@ class DeviceEvents(unittest.IsolatedAsyncioTestCase):
         await self.flush()
         self.assertNotIn((AC, 20.5), self.calls)
         self.assertEqual(self.hass.states.get(AC).attributes["temperature"], 25)
+
+    async def test_invalid_manual_parameters_keep_previous_target(self):
+        await self.boot(heating_entity=None)
+        for params in (
+            {"hvac_mode": "dry", "temperature": 20},
+            {"hvac_mode": "no_such_mode"},
+            {"target_temp_high": 24, "target_temp_low": 22},
+            {"temperature": "not a number"},
+            {"temperature": float("nan")},
+        ):
+            with self.subTest(params=params), self.assertRaises(HomeAssistantError):
+                await self.entity.async_set_temperature(**params)
+        self.assertEqual(self.entity.native_target_temperature, 24)
+        self.assertEqual(self.calls, [])
+
+    async def test_manual_source_targets_in_auto_preserve_a_real_band(self):
+        self.change(ROOM, "28")
+        await self.boot()
+        await self.request(HVACMode.HEAT_COOL)
+        self.change(AC, temperature=26, context=Context(user_id="user"))
+        await self.flush()
+        self.assertEqual(self.entity.native_target_temperature_high, 26)
+        self.change(HEAT, temperature=21, context=Context(user_id="user"))
+        await self.flush()
+        self.assertEqual(self.entity.native_target_temperature_low, 21)
+        self.change(HEAT, temperature=27, context=Context(user_id="user"))
+        self.change(AC, temperature=21, context=Context(user_id="user"))
+        await self.flush()
+        self.assertEqual(self.entity.native_target_temperature_low, 21)
+        self.assertEqual(self.entity.native_target_temperature_high, 26)
+
+    async def test_start_when_source_has_no_internal_temperature(self):
+        self.change(AC, current_temperature=None)
+        await self.boot()
+        with self.assertRaises(HomeAssistantError):
+            await self.request(HVACMode.COOL)
+        self.assertEqual(
+            self.entity.extra_state_attributes["blocked_reason"],
+            "source_temperature_missing",
+        )
+        self.change(AC, current_temperature=23)
+        await self.flush()
+        self.assertEqual(self.entity.extra_state_attributes["control_status"], "off")
+        self.assertEqual(self.calls, [])
+
+    async def test_failed_temperature_command_does_not_mask_manual_target(self):
+        self.change(AC, "cool", current_temperature=22)
+        self.change(ROOM, "24")
+        await self.boot()
+        self.unresponsive.add(AC)
+        with self.assertRaises(HomeAssistantError):
+            await self.entity.async_set_temperature(temperature=23)
+        self.assertEqual(
+            self.entity.extra_state_attributes["command_failures"], {AC: "failed"}
+        )
+        self.assertEqual(
+            self.entity.extra_state_attributes["blocked_reason"], "command_failed"
+        )
+        self.unresponsive.clear()
+        self.change(AC, temperature=21.5)
+        await self.flush()
+        self.assertEqual(self.entity.native_target_temperature, 21.5)
+
+    async def test_idle_timer_and_restart_timer_recheck_demand(self):
+        self.change(AC, "cool")
+        self.change(ROOM, "23")
+        callbacks = {}
+
+        def schedule(_hass, delay, action):
+            callbacks[round(delay)] = action
+            return lambda: None
+
+        with (
+            patch(
+                "custom_components.better_climate.climate.async_call_later",
+                side_effect=schedule,
+            ),
+            patch(
+                "custom_components.better_climate.climate.time", return_value=100
+            ) as now,
+        ):
+            await self.boot(power_off_when_cooling_idle=True)
+            callbacks[300](None)
+            await self.flush()
+            self.assertEqual(self.hass.states.get(AC).state, "off")
+            now.return_value = 200
+            self.change(ROOM, "28")
+            await self.flush()
+            self.assertEqual(
+                self.entity.extra_state_attributes["control_status"],
+                "waiting_for_restart",
+            )
+            self.assertNotIn((AC, "cool"), self.calls)
+            now.return_value = 700
+            callbacks[500](None)
+            await self.flush()
+            self.assertEqual(self.calls.count((AC, "cool")), 1)
+            self.assertEqual(self.hass.states.get(AC).state, "cool")
+            self.assertIsNone(self.entity.extra_state_attributes["cooling_restart_at"])
+
+    async def test_turn_on_recalls_automatic_mode_after_explicit_stop(self):
+        await self.boot()
+        await self.entity.async_set_temperature(
+            hvac_mode="heat_cool", target_temp_low=20, target_temp_high=26
+        )
+        await self.flush()
+        await self.request(HVACMode.OFF)
+        self.change(ROOM, "18")
+        await self.entity.async_turn_on()
+        await self.flush()
+        self.assertEqual(self.entity.hvac_mode, "heat_cool")
+        self.assertEqual(self.entity.native_target_temperature_low, 20)
+        self.assertEqual(self.entity.native_target_temperature_high, 26)
+        self.assertEqual(self.hass.states.get(HEAT).state, "heat")
+
+    async def test_rejected_start_after_off_clears_warning_without_restart(self):
+        self.change(AC, "cool")
+        await self.boot()
+        await self.request(HVACMode.OFF)
+        self.calls.clear()
+        self.change(HEAT, "unavailable")
+        await self.flush()
+        with self.assertRaises(HomeAssistantError):
+            await self.request(HVACMode.COOL)
+        self.assertEqual(
+            self.entity.extra_state_attributes["blocked_reason"], "opposite_unconfirmed"
+        )
+        self.change(HEAT, "off")
+        await self.flush()
+        self.assertEqual(self.entity.extra_state_attributes["control_status"], "off")
+        self.assertEqual(self.calls, [])
