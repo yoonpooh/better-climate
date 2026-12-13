@@ -1,11 +1,14 @@
 {
   "domain": "better_climate",
   "name": "Better Climate",
-  "codeowners": [],
+  "codeowners": [
+    "@yoonpooh"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/yoonpooh/better-climate",
   "integration_type": "device",
   "iot_class": "calculated",
+  "issue_tracker": "https://github.com/yoonpooh/better-climate/issues",
   "requirements": [],
-  "version": "0.8.5"
+  "version": "1.0.0"
 }
